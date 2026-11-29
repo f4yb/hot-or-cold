@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hot or Cold: Escape</title>
+<style>
+  :root { --bg:#07080c; --panel:#10131b; --line:#252b3b; --txt:#d9deea; --mute:#8a93a8;
+          --esc:#35e0c2; --chs:#ff3b4e; --key:#ffcf4a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt);
+              font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif; overflow:hidden; }
+  #wrap { position:relative; width:min(100vw,150vh); aspect-ratio:3/2; margin:0 auto; top:50%; transform:translateY(-50%); }
+  canvas { width:100%; height:100%; display:block; background:#0b0d12; }
+  .overlay { position:fixed; inset:0; background:rgba(4,5,8,.88); display:flex; align-items:flex-start;
+             justify-content:center; overflow:auto; padding:20px; z-index:5; }
+  .overlay[hidden] { display:none; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:22px 24px;
+           width:min(860px,100%); margin:auto; }
+  h1 { margin:0 0 2px; font-size:26px; letter-spacing:.04em; }
+  h2 { margin:18px 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.12em; color:var(--mute); }
+  .sub { color:var(--mute); margin:0 0 6px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:700px){ .cols{grid-template-columns:1fr;} }
+  .role { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .role b.e { color:var(--esc); } .role b.c { color:var(--chs); }
+  .role p { margin:6px 0 0; color:var(--mute); font-size:14px; }
+  kbd { background:#1b2030; border:1px solid #333c55; border-bottom-width:2px; border-radius:5px; padding:0 6px;
+        font:12px ui-monospace,Consolas,monospace; color:var(--txt); }
+  label { display:block; margin:6px 0; cursor:pointer; }
+  select, button { font:inherit; color:var(--txt); background:#1a2030; border:1px solid #333c55; border-radius:8px; padding:8px 12px; }
+  select { width:100%; margin-top:3px; }
+  button { cursor:pointer; } button:hover { border-color:#5a6aa0; }
+  button.go { background:#1d6b5d; border-color:#35e0c2; font-weight:600; font-size:17px; padding:12px 26px; }
+  button.go:hover { background:#238b79; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  .row > * { flex:0 0 auto; }
+  .grow { flex:1 1 220px !important; }
+  .note { color:var(--mute); font-size:13px; margin:6px 0 0; }
+  .warn { color:#ffb454; }
+  #status { min-height:1.3em; }
+  #dev[hidden] { display:none; }
+  input[type=number] { font:inherit; color:var(--txt); background:#1a2030; border:1px solid #333c55; border-radius:8px; padding:8px 12px; width:100%; margin-top:3px; }
+  #ed { width:100%; max-width:560px; display:block; margin:10px 0 0; border:1px solid var(--line); border-radius:8px; cursor:crosshair; background:#0b0d12; }
+  .big { font-size:30px; margin:0 0 4px; }
+  .help { display:none !important; }
+  body.showhelp .help { display:block !important; }
+  body.showhelp .cols.help { display:grid !important; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="960" height="640"></canvas></div>
+
+<!-- MENU -->
+<div class="overlay" id="menu">
+ <div class="panel">
+  <h1>HOT OR COLD: ESCAPE</h1>
+  <p class="sub help">Two players, one keyboard, two headphone mixes. Play it by ear.</p>
+
+  <div class="cols help" style="margin-top:12px">
+    <div class="role"><b class="e">ESCAPEE</b> &nbsp;<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
+      <p>Collect every key without getting caught. The music is your guide to the nearest key:
+      it comes from the side the key is on (both ears when it is straight ahead), gets louder as you close in,
+      and goes muffled when the key is behind you (down the screen). It also changes track as you find keys.</p></div>
+    <div class="role" id="chaserCard"><b class="c">CHASER</b> &nbsp;<kbd>&uarr;</kbd><kbd>&larr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd>
+      <p>Catch the Escapee. You hear a clean sonar beep about every 2 seconds. It rises in pitch and turns
+      into a double-beep as you get close.</p></div>
+  </div>
+
+  <h2>Audio routing</h2>
+  <label><input type="radio" name="mode" value="devices" checked> <b>Two headphones, two output devices</b> (Chrome / Edge): each player's mix goes to its own device</label>
+  <label><input type="radio" name="mode" value="split"> <b>One jack, hard L/R split</b>: Escapee is the left channel only, Chaser is the right channel only</label>
+  <label><input type="radio" name="mode" value="speakers"> <b>Speakers / testing</b>: both mixes play together, stereo</label>
+
+  <div id="dev">
+    <div class="cols">
+      <div><label style="margin:0">Escapee (P1) output<select id="sink1"><option value="">System default</option></select></label></div>
+      <div><label style="margin:0">Chaser (P2) output<select id="sink2"><option value="">System default</option></select></label></div>
+    </div>
+    <div class="row"><button id="detect">Detect output devices</button></div>
+    <p class="note help">Chrome may ask for microphone permission only to reveal the device names. Nothing is recorded.
+       Pair the second headset (Bluetooth, USB or the 3.5&nbsp;mm jack) with the laptop first.</p>
+  </div>
+  <div id="splitnote" hidden>
+    <p class="note help">Use a stereo-to-two-mono splitter, or each player wears one earbud of the shared headphones.
+       The Escapee's left/right panning collapses to mono in this mode, so the key-finding music then tells you "near / far" but not "left / right".</p>
+  </div>
+  <div class="row">
+    <button id="rawbeep">1. Basic beep (no Tone)</button>
+    <button id="test1">2. Test P1 (music direction)</button>
+    <button id="test2">3. Test P2 (sonar)</button>
+  </div>
+  <p class="note warn" id="status"></p>
+  <p class="note" id="route"></p>
+  <p class="note" id="meters"></p>
+
+  <h2>Game</h2>
+  <div class="cols">
+    <label style="margin:0">Level
+      <select id="level">
+        <option value="1">Level 1: 2:00 countdown, 1 key</option>
+        <option value="2">Level 2: 3:00 countdown, 3 keys</option>
+        <option value="3">Level 3: 5 keys, no Chaser</option>
+        <option value="4">Level 4: 5 keys and a very slow Chaser (arrow keys)</option>
+        <option value="custom">Custom (free play)</option>
+      </select></label>
+    <label style="margin:0">Visibility
+      <select id="vis"><option value="full">Full map (everyone sees everything)</option><option value="fog">Fog of war (play by ear)</option></select></label>
+  </div>
+  <div class="cols" style="margin-top:8px">
+    <label style="margin:0">Computer Chaser difficulty (Custom only)
+      <select id="diff"><option value="easy">Easy: very slow, often wanders the wrong way</option><option value="normal">Normal: slow, takes detours</option><option value="hard">Hard: faster, hunts you more often</option></select></label>
+    <label style="margin:0">Game mode (Custom only)
+      <select id="play"><option value="chase">Chase: Escapee vs Chaser</option><option value="hunt">Scavenger hunt: solo, no Chaser</option></select></label>
+    <label style="margin:0">Who moves the Chaser (Custom chase only)
+      <select id="ctl"><option value="keys">Player 2 with the arrow keys</option><option value="ai">The computer</option></select></label>
+  </div>
+  <p class="note help">Levels place their keys randomly every round. In Level 4 Player 2 moves the Chaser with the arrow keys, very slowly. The key editor below, the key count and the game mode apply to Custom only. Room size applies to everything.</p>
+
+  <h2>Room and keys</h2>
+  <div class="cols">
+    <label style="margin:0">Room width (m, 4 to 16)<input type="number" id="rw" min="4" max="16" step="0.5"></label>
+    <label style="margin:0">Room depth (m, 3 to 10)<input type="number" id="rh" min="3" max="10" step="0.5"></label>
+  </div>
+  <canvas id="ed" width="720" height="480"></canvas>
+  <p class="note help">Click the room to place a key, click a key to remove it. Green marks where the Escapee starts<span id="edchase">, red where the Chaser starts</span>.
+     With no keys placed, a random set is used every round.</p>
+  <div class="row">
+    <span id="keyinfo"></span>
+    <label style="margin:0">Random count
+      <select id="nkeys" style="width:auto"><option>3</option><option>4</option><option selected>5</option><option>6</option><option>7</option><option>8</option><option>10</option><option>12</option></select></label>
+    <button id="rand">Randomise keys</button>
+    <button id="clr">Clear keys</button>
+  </div>
+  <p class="note help">In game: <kbd>Esc</kbd> pause &middot; <kbd>F</kbd> toggle fog &middot; <kbd>R</kbd> restart &middot; <kbd>M</kbd> menu.</p>
+  <div class="row" style="margin-top:16px"><button class="go" id="start">Start</button><button id="helpbtn">How to play</button></div>
+ </div>
+</div>
+
+<!-- PAUSE / END -->
+<div class="overlay" id="end" hidden>
+ <div class="panel" style="text-align:center;max-width:520px">
+  <p class="big" id="endtitle"></p>
+  <p class="sub" id="endsub"></p>
+  <div class="row" style="justify-content:center;margin-top:16px">
+    <button class="go" id="nextlvl" hidden>Next level (N)</button>
+    <button class="go" id="again">Play again (R)</button>
+    <button id="tomenu">Menu (M)</button>
+  </div>
+ </div>
+</div>
+<div class="overlay" id="pause" hidden>
+ <div class="panel" style="text-align:center;max-width:420px">
+  <p class="big">Paused</p>
+  <p class="sub"><kbd>Esc</kbd> to resume &middot; <kbd>M</kbd> for the menu</p>
+ </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* =====================  CONSTANTS & STATE  ===================== */
+let W = 720, H = 480, RS = 1;      // room size in pixels (60 px per metre); RS scales audio distances to the room
+const PPM = 60;
+const HEARTBEAT = false;
+const MUSIC_LEVEL = 0.35;     // built-in synth music (only used if the music files can't be loaded)
+const SONAR = false;            // Player 2's proximity beep (off: no beeping when the Chaser is near)
+const FEAR_LEVEL = 0.12;         // loudest the scary layer gets (kept low: your music stays the main sound)
+const TRACK_SLOWDOWN = 0;      // 0 = your music plays at its original speed and pitch (e.g. 0.1 would drag it down as the Chaser nears)
+const TRACK_LEVEL = 0.8;      // loudest the checkpoint music gets (when you are right next to a key)
+const TRACK_FILES = ['music/checkpoint_1.mp3','music/checkpoint_2.mp3','music/checkpoint_3.mp3','music/checkpoint_4.mp3','music/checkpoint_5.mp3'];     // overall background-music volume (1 = old level; lower = quieter)
+const P_R = 11, PICK = 22, CATCH = 26;
+const SPEED_E = 110, SPEED_C = 100;               // custom games: Escapee a little faster, Chaser never stops
+const LEVELS = {
+  '1': { name:'LEVEL 1', play:'hunt',  keys:1, time:120 },                       // 2:00 countdown, 1 key
+  '2': { name:'LEVEL 2', play:'hunt',  keys:3, time:180 },                       // 3:00 countdown, 3 keys
+  '3': { name:'LEVEL 3', play:'hunt',  keys:5, time:0 },                       // 5 keys, no Chaser
+  '4': { name:'LEVEL 4', play:'chase', keys:5, time:0, chaserSpeed:35 }          // 5 keys + a Chaser that Player 2 moves with the arrow keys, VERY slowly
+};
+function cfg(){
+  const L = LEVELS[settings.level];
+  return L || { name:'', play:settings.play, keys:0, time:0, chaserSpeed:SPEED_C, ctl: settings.play === 'chase' ? settings.ctl : 'keys' };
+}
+function soloAudio(){ const c = cfg(); return c.play === 'hunt' || c.ctl === 'ai'; }     // no second human listening: Player 1 gets full stereo
+// How the computer Chaser behaves. Escapee speed is 200, so even Hard can be outrun, but not forever.
+const DIFF = {
+  // speed: px/s (the Escapee moves at 110).  weights: how often it wanders / heads the wrong way (the rest of the time it hunts you).
+  // think: seconds between decisions.  err: how far off its guess of where you are.  detect: distance at which it spots you and lunges.
+  easy:   { label:'Easy',   speed:25, weights:{ wander:0.50, wrong:0.35 }, think:[4, 7],   err:140, detect:55,  grace:8 },
+  normal: { label:'Normal', speed:40, weights:{ wander:0.35, wrong:0.25 }, think:[3, 5.5], err:90,  detect:75,  grace:5 },
+  hard:   { label:'Hard',   speed:62, weights:{ wander:0.15, wrong:0.15 }, think:[2, 4],   err:50,  detect:105, grace:3 }
+};
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const lerp = (a,b,t) => a + (b-a)*t;
+const $ = id => document.getElementById(id);
+const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
+
+const canvas = $('c'), ctx = canvas.getContext('2d');
+const fogC = document.createElement('canvas'); fogC.width = W; fogC.height = H;
+const fogX = fogC.getContext('2d');
+
+const game = {
+  state:'menu',                 // menu | playing | paused | over
+  play:'chase', esc:{x:50,y:430,fx:1,fy:0}, chs:{x:670,y:50,fx:-1,fy:0},
+  keys:[], total:5, collected:0, fog:false, t:0,
+  dist:2000, nearKey:null, nearDist:2000
+};
+const K = {};                   // pressed keys by event.code
+
+/* =====================  SETTINGS  ===================== */
+const settings = { mode:'devices', sink1:'', sink2:'', nkeys:5, vis:'full', play:'chase', rw:12, rh:8, layout:[], level:'1', diff:'normal', ctl:'keys' };
+try { Object.assign(settings, JSON.parse(localStorage.getItem('hocSettings') || '{}')); } catch(e) {}
+function saveSettings(){ try { localStorage.setItem('hocSettings', JSON.stringify(settings)); } catch(e) {} }
+
+/* =====================  AUDIO  ===================== */
+const A = { ready:false, fear:0, lastState:'', lastMusicT:0,
+            lastRadar:0, lastSonar:0, lastBeat:0 };
+
+function setStatus(msg){ $('status').textContent = msg || ''; }
+
+// monotonic trigger helper (Tone synths throw on non-increasing start times)
+function trig(synth, note, dur, t, vel){
+  const tt = Math.max(t, (synth._lt || 0) + 0.006);
+  synth._lt = tt;
+  synth.triggerAttackRelease(note, dur, tt, vel);
+  return tt;
+}
+
+function guard(name, fn){
+  try { fn(); } catch(e){ console.error('[audio] ' + name, e); A.errors.push(name + ': ' + (e && e.message || e)); }
+}
+
+async function initAudio(){
+  if (typeof Tone === 'undefined'){
+    setStatus('Tone.js did not load (the CDN needs an internet connection, and ad-blockers can block it). The game will run silently.');
+    return false;
+  }
+  try {
+    await Tone.start();
+    if (Tone.context.state !== 'running') await Tone.context.resume();
+  } catch(e){ setStatus('Could not start audio: ' + (e && e.message || e)); return false; }
+  if (A.ready) return true;
+  A.errors = [];
+
+  /* ---- per-player buses: everything for a player ends at its limiter ---- */
+  guard('buses', () => {
+    A.bus1 = new Tone.Gain(1);  A.out1 = new Tone.Limiter(-1);  A.bus1.connect(A.out1);
+    A.bus2 = new Tone.Gain(1);  A.out2 = new Tone.Limiter(-1);  A.bus2.connect(A.out2);
+    A.m1 = new Tone.Meter({ smoothing:0 }); A.out1.connect(A.m1);
+    A.m2 = new Tone.Meter({ smoothing:0 }); A.out2.connect(A.m2);
+    A.pk1 = A.pk2 = -Infinity;
+  });
+  if (!A.out2){ setStatus('Audio setup failed: ' + A.errors.join(' | ')); return false; }
+
+  /* ================= PLAYER 1 : RADAR ================= */
+  guard('radar', () => {
+    const radar = new Tone.Synth({ oscillator:{type:'triangle'},
+              envelope:{attack:0.002, decay:0.14, sustain:0, release:0.1} });
+    A.radarFilter = new Tone.Filter(6000, 'lowpass', -12);
+    A.radarPan = new Tone.Panner(0);
+    A.radarDelay = new Tone.FeedbackDelay(0.12, 0.2); A.radarDelay.wet.value = 0.07;
+    A.radarGain = new Tone.Gain(1.5);
+    radar.chain(A.radarFilter, A.radarPan, A.radarDelay, A.radarGain, A.bus1);
+    // layered direction cues, sent through the same panner:
+    //   in front (up the screen)  -> bright, with a sharp high "tick"
+    //   behind  (down the screen) -> dull, with a low soft "thump"
+    A.radarHi = new Tone.Synth({ oscillator:{type:'sine'}, envelope:{attack:0.001, decay:0.04, sustain:0, release:0.02} });
+    A.radarLo = new Tone.Synth({ oscillator:{type:'sine'}, envelope:{attack:0.004, decay:0.16, sustain:0, release:0.06} });
+    A.radarHi.connect(A.radarPan); A.radarLo.connect(A.radarPan);
+    A.radar = radar;
+  });
+
+  /* ================= PLAYER 1 : HORROR MUSIC ================= */
+  guard('music', () => {
+    A.musicGain = new Tone.Gain(0);                 // fades in/out with game state
+    A.duck = new Tone.Gain(1);                      // dips the music for a moment on every radar ping
+    // the fear layer (drone / noise / whine) is the Chaser's sound: it is placed where the Chaser is
+    A.thFilter = new Tone.Filter(16000, 'lowpass', -12);
+    A.thPan = new Tone.Panner(0);
+    A.musicGain.chain(A.thFilter, A.thPan, A.duck); A.duck.connect(A.bus1);
+    A.reverb = new Tone.Freeverb({ roomSize:0.86, dampening:2200, wet:0.33 });
+    A.droneGain = new Tone.Gain(0.85);
+    A.tremGain = new Tone.Gain(1);
+    A.droneFilter = new Tone.Filter(160, 'lowpass', -24);
+    A.lfo = new Tone.LFO({ frequency:0.3, min:0.7, max:1, type:'sine' }).start();
+    A.lfo.connect(A.tremGain.gain);
+    const ROOT = 55;
+    A.oscs = [
+      new Tone.Oscillator(ROOT, 'sawtooth'),
+      new Tone.Oscillator(ROOT*1.004, 'triangle'),
+      new Tone.Oscillator(ROOT/2, 'sine')
+    ];
+    A.oscs.forEach(o => { o.volume.value = -9; o.connect(A.droneFilter); o.start(); });
+    A.dissOsc = new Tone.Oscillator(ROOT*1.4983, 'sawtooth');   // the fifth that rots into a semitone / tritone
+    A.dissGain = new Tone.Gain(0.06);
+    A.dissOsc.connect(A.dissGain); A.dissGain.connect(A.droneFilter); A.dissOsc.start();
+    A.droneFilter.chain(A.tremGain, A.reverb, A.droneGain, A.musicGain);
+
+    A.noise = new Tone.Noise('pink');
+    A.noiseFilter = new Tone.Filter(400, 'bandpass'); A.noiseFilter.Q.value = 1.2;
+    A.noiseGain = new Tone.Gain(0.05);
+    A.noise.chain(A.noiseFilter, A.noiseGain, A.musicGain); A.noise.start();
+
+    A.whine = new Tone.Oscillator(3300, 'sine');
+    A.whineGain = new Tone.Gain(0);
+    A.whineLfo = new Tone.LFO({ frequency:5.5, min:3100, max:3600 }).start();
+    A.whineLfo.connect(A.whine.frequency);
+    A.whine.chain(A.whineGain, A.musicGain); A.whine.start();
+
+    const heart = new Tone.MembraneSynth({ pitchDecay:0.04, octaves:3,
+              envelope:{attack:0.001, decay:0.22, sustain:0, release:0.08} });
+    A.heartGain = new Tone.Gain(0.3);
+    heart.chain(A.heartGain, A.musicGain);
+    A.heart = heart;
+    A.musicOK = true;
+  });
+
+  /* ================= PLAYER 2 : SONAR ================= */
+  guard('sonar', () => {
+    const sonar = new Tone.Synth({ oscillator:{type:'sine'},
+              envelope:{attack:0.003, decay:0.13, sustain:0, release:0.05} });
+    A.sonarGain = new Tone.Gain(0.9);
+    sonar.chain(A.sonarGain, A.bus2);
+    A.sonar = sonar;
+  });
+
+  /* ================= SHARED STINGS ================= */
+  guard('bump', () => {
+    A.bumpFilter = new Tone.Filter(4500, 'lowpass', -12);
+    A.bumpPan = new Tone.Panner(0);
+    A.bumpGain = new Tone.Gain(1.2);
+    A.bumpThud = new Tone.MembraneSynth({ pitchDecay:0.05, octaves:2.5, envelope:{attack:0.001, decay:0.25, sustain:0, release:0.1} });
+    A.bumpRumble = new Tone.NoiseSynth({ noise:{type:'brown'}, envelope:{attack:0.003, decay:0.22, sustain:0, release:0.05} });
+    A.bumpThud.chain(A.bumpFilter, A.bumpPan, A.bumpGain, A.bus1);
+    A.bumpRumble.connect(A.bumpFilter);
+    A.bump2 = new Tone.MembraneSynth({ pitchDecay:0.04, octaves:2, envelope:{attack:0.001, decay:0.2, sustain:0, release:0.1} });   // Player 2 (human Chaser)
+    A.bump2.connect(A.bus2);
+  });
+  guard('stings', () => {
+    A.chime = new Tone.PolySynth(Tone.Synth, { oscillator:{type:'triangle'},
+              envelope:{attack:0.005, decay:0.25, sustain:0, release:0.5} });
+    A.chime.volume.value = -8; A.chime.connect(A.bus1);
+    A.stingFilter = new Tone.Filter(1400, 'lowpass');
+    A.stingFilter.connect(A.bus1); A.stingFilter.connect(A.bus2);
+    const sting = new Tone.PolySynth(Tone.Synth, { oscillator:{type:'sawtooth'},
+              envelope:{attack:0.01, decay:0.5, sustain:0.25, release:1.8} });
+    sting.volume.value = -12; sting.connect(A.stingFilter);
+    A.sting = sting;
+    const crash = new Tone.NoiseSynth({ envelope:{attack:0.005, decay:0.6, sustain:0} });
+    crash.volume.value = -14; crash.connect(A.bus1); crash.connect(A.bus2);
+    A.crash = crash;
+  });
+
+  /* ================= PLAYER 1 : CHECKPOINT MUSIC FILES ================= */
+  guard('tracks', () => {
+    if (location.protocol === 'file:'){
+      A.trackNote = 'Your music files only play when the game is opened through a local server (run play-game.bat, or python app.py). Using the built-in music for now.';
+      return;
+    }
+    const ctxT = Tone.getContext();
+    A.trackBus = new Tone.Gain(0);
+    // The music IS the key finder: it comes from the side the nearest key is on, gets louder as you close in,
+    // and is muffled when the key is behind you (down the screen).
+    A.spFilter = new Tone.Filter(16000, 'lowpass', -12);
+    A.spPan = new Tone.Panner(0);
+    A.spGain = new Tone.Gain(0.2);
+    A.trackBus.chain(A.spFilter, A.spPan, A.spGain, A.duck || A.bus1);
+    A.tracks = TRACK_FILES.map((url, i) => {
+      const el = new Audio();
+      el.loop = true; el.preload = 'auto'; el.src = url;
+      el.preservesPitch = false; el.mozPreservesPitch = false; el.webkitPreservesPitch = false;   // so slowing it down also drops the pitch
+      const g = new Tone.Gain(i === 0 ? 1 : 0); g.connect(A.trackBus);
+      Tone.connect(ctxT.createMediaElementSource(el), g);
+      el.addEventListener('error', () => disableTracks('Could not load ' + url + '. Check the "music" folder sits next to Index.html. Using the built-in music instead.'));
+      return { el, g };
+    });
+    A.trackStage = 0;
+    // the synth drone / noise / whine stay silent until a Chaser is near: then they swell in as the "fear layer"
+  });
+
+  A.ready = true;
+  applyRouting();
+  if (A.trackNote) setStatus(A.trackNote + ' ' + $('status').textContent);
+  if (A.errors.length) setStatus('Some audio parts failed to start (' + A.errors.join(' | ') + '). ' + $('status').textContent);
+  if (!A._mt) A._mt = setInterval(() => {
+    try {
+      if (A.m1){ const v = A.m1.getValue(); if (typeof v === 'number') A.pk1 = Math.max(A.pk1, v); }
+      if (A.m2){ const v = A.m2.getValue(); if (typeof v === 'number') A.pk2 = Math.max(A.pk2, v); }
+      const f = x => isFinite(x) ? x.toFixed(0) + ' dB' : 'silent';
+      $('meters').textContent = 'Level the game produced since last test: P1 ' + f(A.pk1) + ' | P2 ' + f(A.pk2);
+    } catch(e){}
+  }, 50);
+  if (!A._rt) A._rt = setInterval(() => { try { resyncTracks(); } catch(e){} }, 2000);
+  if (!A._timer) A._timer = setInterval(() => { try { schedulerTick(); } catch(e){ if (!A._tickErr){ A._tickErr = 1; console.error(e); setStatus('Audio scheduler error: ' + e.message); } } }, 30);
+  return true;
+}
+
+/* ---------- Output routing ---------- */
+function stopDeviceEls(){
+  [A.el1, A.el2].forEach(el => { if (el){ try { el.pause(); el.srcObject = null; } catch(e){} } });
+  A.el1 = A.el2 = null;
+}
+function makeSinkEl(streamDest, sinkId, label){
+  const el = new Audio();
+  el.autoplay = true;
+  el.srcObject = streamDest.stream;
+  if (sinkId){
+    el.setSinkId(sinkId).catch(err => setStatus(label + ' output could not be set: ' + err.message));
+  }
+  el.play().catch(() => {});
+  return el;
+}
+function applyRouting(){
+  if (!A.ready) return;
+  let mode = settings.mode;
+  try { A.out1.disconnect(); A.out2.disconnect(); } catch(e){}
+  stopDeviceEls();
+  setStatus('');
+
+  if (mode === 'devices'){
+    const canSink = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+    if (!canSink){
+      mode = 'split';
+      setStatus('This browser cannot pick output devices (use Chrome or Edge). Falling back to the one-jack L/R split.');
+    }
+  }
+  if (mode === 'split' && soloAudio()){
+    mode = 'speakers';                       // solo hunt: Player 1 gets full stereo in both ears
+  }
+  if (mode === 'devices' && !settings.sink1 && !settings.sink2){
+    mode = 'speakers';
+    setStatus('Both players are on the system default output, so both mixes play together. Choose two different devices to separate them.');
+  }
+  try {
+    if (mode === 'devices'){
+      const c = Tone.getContext();
+      A.d1 = c.createMediaStreamDestination();
+      A.d2 = c.createMediaStreamDestination();
+      A.out1.connect(A.d1); A.out2.connect(A.d2);
+      A.el1 = makeSinkEl(A.d1, settings.sink1, 'Escapee');
+      A.el2 = makeSinkEl(A.d2, settings.sink2, 'Chaser');
+      if (settings.sink1 === settings.sink2)
+        setStatus('Both players are set to the same output, so both mixes will be heard together. Pick two different devices.');
+    } else if (mode === 'split'){
+      const merger = Tone.getContext().createChannelMerger(2);
+      A.out1.connect(merger, 0, 0);          // P1 (summed to mono) -> LEFT only
+      A.out2.connect(merger, 0, 1);          // P2 (summed to mono) -> RIGHT only
+      Tone.connect(merger, Tone.getDestination());
+    } else {
+      A.out1.toDestination(); A.out2.toDestination();
+    }
+    A.route = mode;
+    const nm = id => { const o = $(id).selectedOptions && $(id).selectedOptions[0]; return o ? o.textContent : 'default'; };
+    $('route').textContent = 'Routing: ' + ({devices:'two devices (P1 \u2192 ' + nm('sink1') + ', P2 \u2192 ' + nm('sink2') + ')',
+      split:'one jack, L/R split (P1 left, P2 right)', speakers: soloAudio() ? 'stereo in both ears (one player)' : 'speakers, both mixes together'})[mode];
+    if (mode === 'devices') setTimeout(() => {
+      if (A.el2 && A.el2.paused) $('route').textContent += ' \u2014 WARNING: Player 2\u2019s output was blocked by the browser; press a test button again.';
+    }, 600);
+  } catch(e){
+    console.error(e);
+    try { A.out1.toDestination(); A.out2.toDestination(); } catch(_){}
+    setStatus('Routing failed (' + e.message + '); playing both mixes on the default output.');
+  }
+}
+
+/* ---------- Device list ---------- */
+async function detectDevices(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices){
+    setStatus('Device listing is not available in this browser.'); return;
+  }
+  try {
+    let devs = await navigator.mediaDevices.enumerateDevices();
+    let outs = devs.filter(d => d.kind === 'audiooutput');
+    if (!outs.length || outs.every(d => !d.label)){
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio:true });
+        s.getTracks().forEach(t => t.stop());
+        devs = await navigator.mediaDevices.enumerateDevices();
+        outs = devs.filter(d => d.kind === 'audiooutput');
+      } catch(e){ /* permission refused: unlabeled list is still usable */ }
+    }
+    for (const id of ['sink1','sink2']){
+      const sel = $(id), cur = settings[id];
+      sel.innerHTML = '';
+      sel.add(new Option('System default', ''));
+      outs.forEach((d,i) => sel.add(new Option(d.label || ('Output ' + (i+1)), d.deviceId)));
+      sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+      settings[id] = sel.value;
+    }
+    setStatus(outs.length < 2
+      ? 'Only ' + outs.length + ' output device found. For two separate headphones connect a second one, or use the L/R split.'
+      : outs.length + ' output devices found. Choose one per player and press the test buttons.');
+  } catch(e){ setStatus('Could not list devices: ' + e.message); }
+}
+
+/* ---------- Sound events ---------- */
+function duckAt(t){
+  if (!A.duck) return;
+  try {
+    const t0 = Math.max(t - 0.03, Tone.now());
+    A.duck.gain.setTargetAtTime(0.25, t0, 0.012);          // music drops to about a quarter...
+    A.duck.gain.setTargetAtTime(1, t0 + 0.2, 0.15);        // ...then swells back
+  } catch(e){}
+}
+// pan: -1 left .. +1 right.   v: -1 = key in front (up the screen) .. +1 = key behind (down the screen)
+function radarPing(freq, pan, v, vel, t){
+  if (!A.radar) return;
+  const tt = Math.max(t, (A.radar._lt || 0) + 0.006);
+  // pan = sine of the bearing off the up/down axis. Within about 17 degrees of straight ahead (or straight behind)
+  // the ping is dead centre, so it plays equally in both ears instead of leaning to one side.
+  const x = clamp(pan, -1, 1), ax = Math.abs(x);
+  A.radarPan.pan.setValueAtTime(ax < 0.3 ? 0 : Math.sign(x) * Math.pow((ax - 0.3) / 0.7, 0.7), tt);
+  v = clamp(v, -1, 1);
+  A.radarFilter.frequency.setValueAtTime(2100 * Math.pow(3.3, -v), tt);           // ~6900 Hz in front ... ~640 Hz behind
+  trig(A.radar, freq, 0.09, tt, vel);
+  const front = clamp(-v, 0, 1), back = clamp(v, 0, 1);
+  if (front > 0.15 && A.radarHi) trig(A.radarHi, Math.min(freq * 3, 5200), 0.02, tt, Math.min(1, vel * front));
+  if (back  > 0.15 && A.radarLo) trig(A.radarLo, 130, 0.12, tt, Math.min(1, vel * back));
+  duckAt(tt);
+}
+function sonarBeep(freq, t, vel){ if (!A.sonar) return 0; return trig(A.sonar, freq, 0.06, t, vel); }
+
+async function testPlayer(n){
+  if (!await initAudio()) return;
+  A.pk1 = A.pk2 = -Infinity;
+  if (A.el1 && A.el1.paused) A.el1.play().catch(() => {});
+  if (A.el2 && A.el2.paused) A.el2.play().catch(() => {});
+  if (n === 1 && A.tracks){
+    if (A.testing) return;
+    A.testing = true; A.lastState = game.state; const myTest = A.testToken = (A.testToken || 0) + 1;
+    const tr = A.tracks[0];
+    A.tracks.forEach((t2, i) => { t2.g.gain.value = i === 0 ? 1 : 0; });
+    A.trackBus.gain.rampTo(TRACK_LEVEL, 0.3);
+    try { tr.el.currentTime = 0; } catch(e){}
+    tr.el.play().catch(() => {});
+    const steps = [ ['key on your LEFT', -1, 0, 0.8], ['key AHEAD (both ears)', 0, -1, 0.8], ['key on your RIGHT', 1, 0, 0.8],
+                    ['key BEHIND (muffled)', 0, 1, 0.8], ['key FAR away (quiet)', 0, -1, 0.0], ['key right next to you (loud)', 0, -1, 1] ];
+    let i = 0;
+    const next = () => {
+      if (A.testToken !== myTest || game.state === 'playing' || game.state === 'paused') return;   // game started: the test stops touching the music
+      if (i >= steps.length){
+        A.trackBus.gain.rampTo(0, 0.4);
+        setTimeout(() => { if (A.testToken !== myTest) return; A.testing = false; if (game.state !== 'playing') tr.el.pause(); setStatus('Music test finished.'); }, 600);
+        return;
+      }
+      const [label, h, v, c] = steps[i++];
+      setSpatial(h, v, c, 0.3);
+      setStatus('Music test: ' + label);
+      setTimeout(next, 2200);
+    };
+    next();
+    return;
+  }
+  const t = Tone.now() + 0.05;
+  if (n === 1){
+    radarPing(900, -1,  0,  0.9, t);            // left
+    radarPing(900,  0,  0,  0.9, t + 0.7);      // centre
+    radarPing(900,  1,  0,  0.9, t + 1.4);      // right
+    radarPing(900,  0, -1,  0.9, t + 2.3);      // in front: bright + tick
+    radarPing(900,  0,  1,  0.9, t + 3.0);      // behind: dull + thump
+  } else {
+    sonarBeep(700, t, 0.9); sonarBeep(700, t + 0.2, 0.9);
+  }
+  setStatus('Played P' + n + ' test' + (n === 1 ? ' (left, centre, right, then in front, then behind)' : '') + ' (audio context: ' + Tone.context.state + ').' +
+            (n === 2 && !A.sonar ? ' The Chaser sonar failed to start: ' + A.errors.join(' | ') : ''));
+}
+
+function rawBeep(){
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    ac.resume().then(() => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      g.gain.value = 0.2; o.frequency.value = 660; o.connect(g); g.connect(ac.destination);
+      o.start(); o.stop(ac.currentTime + 0.4);
+      setStatus('Basic browser beep sent (context: ' + ac.state + '). Heard it? Then your speakers are fine and the problem is inside the game audio.');
+    });
+  } catch(e){ setStatus('Basic beep failed: ' + e.message); }
+}
+
+function playStinger(kind){
+  if (!A.ready || !A.sting) return;
+  const t = Tone.now() + 0.05;
+  if (kind === 'escape'){
+    ['C5','E5','G5','C6'].forEach((n,i) => A.sting.triggerAttackRelease(n, 0.4, t + i*0.12));
+  } else if (kind === 'caught'){
+    ['C2','C#2','F#2','G3'].forEach(n => A.sting.triggerAttackRelease(n, 1.2, t));
+    A.crash.triggerAttackRelease(0.6, t);
+  }
+}
+function playBump(who, sx, sy, vel){
+  if (!A.ready) return;
+  const t = Tone.now() + 0.01;
+  if (who === 1 && A.bumpThud){
+    A.bumpPan.pan.setValueAtTime(sx * 0.9, t);                            // wall on your left = left ear
+    A.bumpFilter.frequency.setValueAtTime(sy > 0 ? 700 : 4500, t);        // bottom wall = behind you = muffled
+    trig(A.bumpThud, 'C2', 0.15, t, vel);
+    try { A.bumpRumble.triggerAttackRelease(0.2, t, vel * 0.6); } catch(e){}
+  } else if (who === 2 && A.bump2){
+    trig(A.bump2, 'E2', 0.15, t, vel);
+  }
+}
+function playKeyChime(){
+  if (!A.ready || !A.chime) return;
+  const t = Tone.now() + 0.02;
+  A.chime.triggerAttackRelease('E6', 0.1, t);
+  A.chime.triggerAttackRelease('B6', 0.2, t + 0.09);
+}
+
+/* ---------- Dynamic fear music (called ~10x/s) ---------- */
+// h: -1 key to the left .. +1 right (0 = straight ahead or behind).  v: -1 in front .. +1 behind.  close: 0 far .. 1 on top of it.
+function setSpatial(h, v, close, ramp){
+  if (!A.spPan) return;
+  const ax = Math.abs(h);
+  const pan = ax < 0.3 ? 0 : Math.sign(h) * Math.pow((ax - 0.3) / 0.7, 0.7);   // dead centre = both ears equally
+  const back = clamp(v, 0, 1);
+  A.spPan.pan.rampTo(pan, ramp);
+  A.spFilter.frequency.rampTo(16000 * Math.pow(600 / 16000, back), ramp);      // 16 kHz in front ... 600 Hz fully behind
+  A.spGain.gain.rampTo((0.18 + 0.82 * Math.pow(close, 1.2)) * (1 - 0.3 * back), ramp);
+}
+function updateThreat(){
+  if (!A.thPan) return;
+  let pan = 0, cutoff = 16000;
+  if (game.state === 'playing' && game.play === 'chase'){
+    const dx = game.chs.x - game.esc.x, dy = game.chs.y - game.esc.y, hyp = Math.hypot(dx, dy) || 1;
+    const h = dx / hyp, ax = Math.abs(h);
+    pan = ax < 0.3 ? 0 : Math.sign(h) * Math.pow((ax - 0.3) / 0.7, 0.7);          // dead ahead / dead behind = both ears
+    const back = clamp(1.4 * dy / hyp, 0, 1);                                      // Chaser below you on screen = behind you
+    cutoff = 16000 * Math.pow(2200 / 16000, back);                                 // muffled, but never silent: you must still hear it coming
+  }
+  A.thPan.pan.rampTo(pan, 0.12);
+  A.thFilter.frequency.rampTo(cutoff, 0.12);
+}
+function updateSpatial(){
+  if (!A.tracks || game.state !== 'playing' || !game.nearKey) return;
+  const dx = game.nearKey.x - game.esc.x, dy = game.nearKey.y - game.esc.y;
+  const hyp = Math.hypot(dx, dy) || 1;
+  const close = 1 - clamp(game.nearDist / (650 * RS), 0, 1);
+  setSpatial(dx / hyp, clamp(1.4 * dy / hyp, -1, 1), close, 0.12);
+}
+function disableTracks(msg){
+  if (!A.tracks) return;
+  A.tracks.forEach(t => { try { t.el.pause(); } catch(e){} });
+  A.tracks = null;
+  if (A.trackBus) A.trackBus.gain.value = 0;
+  msg += ' The radar ping is back as the key finder.';
+  if (A.droneGain){ A.droneGain.gain.value = 0.85; A.noiseGain.gain.value = 0.05; A.dissGain.gain.value = 0.06; }
+  setStatus(msg);
+}
+// checkpoint_1 at the start; every key found moves up one file: 1 key -> checkpoint_2, 2 keys -> checkpoint_3 ... 4+ keys -> checkpoint_5
+function trackStageFor(collected, total){
+  return Math.min(collected, 4);
+}
+function setTrackStage(n){
+  if (!A.tracks || n === A.trackStage) return;
+  A.trackStage = n;
+  A.tracks.forEach((t, i) => t.g.gain.rampTo(i === n ? 1 : 0, 1.5));      // crossfade; all five keep playing in time with each other
+}
+function startTracks(){
+  if (!A.tracks) return;
+  A.trackStage = 0;
+  A.tracks.forEach((t, i) => { t.g.gain.value = i === 0 ? 1 : 0; try { t.el.pause(); t.el.currentTime = 0; } catch(e){} });
+  Promise.all(A.tracks.map(t => t.el.play())).catch(err => {
+    if (A.tracks) setStatus('The browser blocked the music from starting: ' + (err && err.message || err));
+  });
+}
+function stopTracksLater(){
+  setTimeout(() => { if (A.tracks && !A.testing && game.state !== 'playing' && game.state !== 'paused') A.tracks.forEach(t => t.el.pause()); }, 1500);
+}
+function resyncTracks(){        // keep the muted files lined up with the one you can hear
+  if (!A.tracks || game.state !== 'playing') return;
+  const master = A.tracks[A.trackStage].el;
+  A.tracks.forEach((t, i) => {
+    if (i === A.trackStage || t.el.paused || t.el.seeking) return;
+    if (Math.abs(t.el.currentTime - master.currentTime) > 0.03) t.el.currentTime = master.currentTime;
+  });
+}
+
+function updateMusic(){
+  if (!A.musicOK) return;
+  const now = performance.now() / 1000;
+  const dt = Math.min(0.5, now - (A.lastMusicT || now)); A.lastMusicT = now;
+  const playing = game.state === 'playing';
+
+  if (A.lastState !== game.state){
+    A.musicGain.gain.rampTo(playing && !A.tracks ? MUSIC_LEVEL : 0, playing ? 0.8 : 0.5);
+    if (A.trackBus){
+      A.trackBus.gain.rampTo(playing ? TRACK_LEVEL : 0, playing ? 0.8 : 0.5);
+      if (game.state === 'over' || game.state === 'menu') stopTracksLater();
+      if (playing && A.tracks) A.tracks.forEach(t => { if (t.el.paused) t.el.play().catch(() => {}); });
+    }
+    A.lastState = game.state;
+  }
+  const target = !playing ? 0 : (game.play === 'hunt' ? clamp(0.28 + 0.4 * game.collected / Math.max(1, game.total) + 0.32 * (1 - clamp(game.nearDist / (650 * RS), 0, 1)), 0, 1)
+                                                      : 1 - clamp((game.dist / RS - 35) / 420, 0, 1));
+  if (playing){          // self-heal: whatever happened before, a running game must be audible
+    if (Tone.context.state !== 'running') { try { Tone.context.resume(); } catch(e){} }
+    if (A.trackBus && A.tracks){
+      if (A.trackBus.gain.value < TRACK_LEVEL * 0.5 && !A._healAt || (A.trackBus.gain.value < TRACK_LEVEL * 0.5 && now - A._healAt > 1.5)){
+        A._healAt = now; A.trackBus.gain.cancelScheduledValues(Tone.now()); A.trackBus.gain.rampTo(TRACK_LEVEL, 0.4);
+      }
+      if (now - (A._playAt || 0) > 1){ A._playAt = now; A.tracks.forEach(t => { if (t.el.paused) t.el.play().catch(() => {}); }); }
+    }
+  }
+  A.fear += (target - A.fear) * Math.min(1, dt * 4);
+  const f = A.fear, r = 0.12;
+  const ratio = f < 0.6 ? lerp(1.4983, 1.4142, f/0.6)             // fifth -> tritone
+                        : lerp(1.4142, 1.0595, (f-0.6)/0.4);     // tritone -> minor second
+  {
+    A.droneFilter.frequency.rampTo(200 + 2200 * Math.pow(f, 1.3), r);
+    A.dissOsc.frequency.rampTo(55 * ratio, r);
+    A.dissGain.gain.rampTo(0.06 + 0.40 * f, r);
+    A.lfo.frequency.rampTo(0.3, r);                 // no fast pulsing either, just a slow swell
+    A.lfo.min = 0.85;
+    A.noiseGain.gain.rampTo(0.05 + 0.25 * f * f, r);
+    A.noiseFilter.frequency.rampTo(350 + 2400 * f, r);
+    A.whineGain.gain.rampTo(0, r);                  // no high whine: it sounded like beeping
+  }
+  A.heartGain.gain.rampTo(0.4 + 0.8 * f, r);
+  if (A.tracks){
+    // With the recorded music playing, a Chaser nearby adds: a dissonant drone, rising noise and a high whine (the fear layer),
+    // and drags the music down in speed and pitch the closer it gets.
+    const chaseNow = playing && game.play === 'chase';
+    A.musicGain.gain.rampTo(chaseNow ? FEAR_LEVEL * Math.pow(f, 1.1) : 0, 0.15);
+    const rate = chaseNow ? 1 - TRACK_SLOWDOWN * Math.pow(f, 1.5) : 1;
+    if (Math.abs((A.rate || 1) - rate) > 0.004){ A.rate = rate; A.tracks.forEach(t => { try { t.el.playbackRate = rate; } catch(e){} }); }
+  }
+}
+
+/* ---------- Scheduler: radar, sonar, heartbeat ---------- */
+function schedulerTick(){
+  if (!A.ready) return;
+  const nowT = Tone.now();
+  const real = performance.now() / 1000;
+  if (real - (A._m || 0) > 0.1){ A._m = real; updateMusic(); updateSpatial(); updateThreat(); }
+  if (game.state !== 'playing') return;
+  const LA = 0.04;
+
+  /* Escapee radar: nearest uncollected key */
+  if (!A.tracks && game.nearKey){
+    const d = game.nearDist;
+    const close = 1 - clamp(d / (650 * RS), 0, 1);
+    const interval = lerp(1.8, 0.15, Math.pow(close, 1.2));
+    if (nowT + LA >= A.lastRadar + interval){
+      const t = Math.max(A.lastRadar + interval, nowT);
+      A.lastRadar = t;
+      const dx = game.nearKey.x - game.esc.x, dy = game.nearKey.y - game.esc.y;
+      const hyp = Math.hypot(dx, dy) || 1;
+      radarPing(lerp(480, 1900, close), dx / hyp, clamp(1.4 * dy / hyp, -1, 1), lerp(0.6, 1, close), t);
+    }
+  }
+
+  /* Chaser sonar: ~2 s apart, tighter, higher, and doubled when near */
+  if (SONAR && game.play === 'chase' && game.ctl === 'keys') {
+    const d = game.dist;
+    const close = 1 - clamp(d / (500 * RS), 0, 1);
+    const interval = lerp(2.0, 0.9, close);
+    if (nowT + LA >= A.lastSonar + interval){
+      const t = Math.max(A.lastSonar + interval, nowT);
+      A.lastSonar = t;
+      const fq = lerp(520, 1250, close);
+      sonarBeep(fq, t, 0.85);
+      if (d < 260 * RS) sonarBeep(fq * 1.12, t + 0.13, 0.85);
+    }
+  }
+
+  /* Heartbeat (scales with fear): switched off, set HEARTBEAT = true to bring it back */
+  if (HEARTBEAT && A.heart) {
+    const f = A.fear;
+    const bpm = 48 + 125 * Math.pow(f, 1.2);
+    const period = 60 / bpm;
+    if (nowT + LA >= A.lastBeat + period){
+      const t = Math.max(A.lastBeat + period, nowT);
+      A.lastBeat = t;
+      const gap = Math.min(0.2, period * 0.42);
+      trig(A.heart, 'A1', 0.1, t, 1);
+      trig(A.heart, 'F1', 0.1, t + gap, 0.7);
+    }
+  }
+}
+
+/* =====================  GAME LOGIC  ===================== */
+function resolve(e){
+  e.x = clamp(e.x, P_R, W - P_R); e.y = clamp(e.y, P_R, H - P_R);     // open room: only the outer edge stops you
+}
+// Smooth movement: velocity eases towards the wanted velocity (tau = roughly how many seconds it takes to get
+// most of the way), so you glide up to speed and glide to a stop instead of starting and stopping instantly.
+function step(e, ix, iy, speed, dt, tau){
+  tau = tau || 0.18;
+  const m = Math.hypot(ix, iy);
+  const tx = m ? ix / m * speed : 0, ty = m ? iy / m * speed : 0;
+  const a = 1 - Math.exp(-dt / tau);
+  e.vx = (e.vx || 0) + (tx - (e.vx || 0)) * a;
+  e.vy = (e.vy || 0) + (ty - (e.vy || 0)) * a;
+  const sp = Math.hypot(e.vx, e.vy);
+  if (sp > 4){ e.fx = e.vx / sp; e.fy = e.vy / sp; }
+  e.x += e.vx * dt; e.y += e.vy * dt;
+  e.edgeX = e.x < P_R ? -1 : e.x > W - P_R ? 1 : 0;       // pushing into the left / right wall
+  e.edgeY = e.y < P_R ? -1 : e.y > H - P_R ? 1 : 0;       // top / bottom wall
+  e.hitSp = (e.edgeX || e.edgeY) ? sp : 0;
+  resolve(e);
+  if (e.x <= P_R || e.x >= W - P_R) e.vx = 0;
+  if (e.y <= P_R || e.y >= H - P_R) e.vy = 0;
+}
+function startPositions(){ return { e:{x:W/2, y:H/2}, c:{x:W-50, y:50} }; }      // the Escapee always starts in the middle of the room
+function randomKeys(n){
+  const st = startPositions(), chase = cfg().play === 'chase';
+  const out = []; let tries = 0;
+  while (out.length < n && tries < 5000){
+    tries++;
+    const relax = tries > 2500;
+    const p = { x: 36 + Math.random() * (W - 72), y: 36 + Math.random() * (H - 72) };
+    const away = 0.28 * Math.hypot(W, H);                                       // keys start well away from the middle (about a quarter of the room's diagonal)
+    if (dist(p, st.e) < (relax ? away * 0.5 : away)) continue;
+    if (chase && dist(p, st.c) < (relax ? 60 : 120) * RS) continue;
+    if (out.some(k => dist(k, p) < (relax ? 50 : 110) * RS)) continue;
+    out.push(p);
+  }
+  return out;
+}
+
+function applyRoom(){
+  settings.rw = clamp(+settings.rw || 12, 4, 16);
+  settings.rh = clamp(+settings.rh || 8, 3, 10);
+  W = Math.round(settings.rw * PPM); H = Math.round(settings.rh * PPM);
+  RS = Math.hypot(W, H) / 1153;
+  for (const c of [canvas, fogC, $('ed')]){ c.width = W; c.height = H; }
+  const wrap = $('wrap');
+  wrap.style.aspectRatio = W + ' / ' + H;
+  wrap.style.width = 'min(100vw, ' + (100 * W / H).toFixed(2) + 'vh)';
+  drawEditor();
+}
+
+function startGame(){
+  applyRoom();
+  game.edgeFlash = -9;
+  const lv = cfg(), isLevel = !!LEVELS[settings.level];
+  game.play = lv.play; game.timeLimit = lv.time || 0; game.timeLeft = game.timeLimit; game.chaserSpeed = lv.chaserSpeed || SPEED_C;
+  A.testToken = (A.testToken || 0) + 1; A.testing = false;      // a running music test must never fade the game's music out
+  if (A.ready){
+    applyRouting();
+    try { if (Tone.context.state !== 'running') Tone.context.resume(); } catch(e){}
+    if (A.trackBus){ A.trackBus.gain.cancelScheduledValues(Tone.now()); A.trackBus.gain.rampTo(TRACK_LEVEL, 0.5); A.busOn = true; }
+    A.lastState = '';                                            // make updateMusic redo its start-of-game setup
+  }
+  const st = startPositions();
+  game.esc = { x:st.e.x, y:st.e.y, fx:1, fy:0, vx:0, vy:0 };
+  game.chs = { x:st.c.x, y:st.c.y, fx:-1, fy:0, vx:0, vy:0 };
+  const pts = (!isLevel && settings.layout.length) ? settings.layout.map(k => ({ x:k.fx * W, y:k.fy * H })) : randomKeys(isLevel ? lv.keys : settings.nkeys);
+  game.keys = pts.map(p => ({ x:p.x, y:p.y, got:false, ph:Math.random() * 6.28 }));
+  game.total = game.keys.length; game.collected = 0; game.t = 0;
+  game.fog = settings.vis === 'fog';
+  game.ctl = lv.ctl === 'ai' ? 'ai' : 'keys';
+  game.aiT = 0; game.aiPath = []; game.aiMode = '';
+  game.dist = game.play === 'chase' ? dist(game.esc, game.chs) : Infinity;
+  A.fear = 0; A.lastRadar = A.lastSonar = A.lastBeat = A.ready ? Tone.now() : 0;
+  hideAll(); game.state = 'playing';
+  startTracks();
+}
+function hideAll(){ ['menu','end','pause'].forEach(id => $(id).hidden = true); }
+function showMenu(){ hideAll(); game.state = 'menu'; $('menu').hidden = false; }
+function fmtTime(t){ const m = Math.floor(t / 60), s = Math.floor(t % 60); return m + ':' + String(s).padStart(2, '0'); }
+function nextLevel(){
+  if (!LEVELS[settings.level] || settings.level === '4') return;
+  settings.level = String(+settings.level + 1); saveSettings(); refreshLevelUI(); startGame();
+}
+function finish(winner){
+  game.state = 'over';
+  const isLevel = !!LEVELS[settings.level];
+  $('nextlvl').hidden = !(winner === 'escapee' && isLevel && settings.level !== '4');
+  if (winner === 'escapee'){
+    $('endtitle').style.color = 'var(--esc)';
+    if (isLevel){
+      $('endtitle').textContent = settings.level === '4' ? 'ALL LEVELS COMPLETE' : 'LEVEL ' + settings.level + ' COMPLETE';
+      $('endsub').textContent = 'All ' + game.total + ' key' + (game.total === 1 ? '' : 's') + ' found in ' + fmtTime(game.t) + '.';
+    } else if (game.play === 'hunt'){
+      $('endtitle').textContent = 'ALL KEYS FOUND';
+      $('endsub').textContent = 'You found all ' + game.total + ' keys in ' + fmtTime(game.t) + '.';
+    } else {
+      $('endtitle').textContent = 'ESCAPEE WINS';
+      $('endsub').textContent = 'All ' + game.total + ' keys collected. The door is open.';
+    }
+    playStinger('escape');
+  } else if (winner === 'timeout'){
+    $('endtitle').style.color = 'var(--chs)'; $('endtitle').textContent = "TIME'S UP";
+    $('endsub').textContent = 'You found ' + game.collected + ' of ' + game.total + ' key' + (game.total === 1 ? '' : 's') + ' before the clock ran out.';
+    playStinger('caught');
+  } else {
+    $('endtitle').style.color = 'var(--chs)'; $('endtitle').textContent = 'CHASER WINS';
+    $('endsub').textContent = 'The Escapee was caught with ' + game.collected + ' of ' + game.total + ' keys.';
+    playStinger('caught');
+  }
+  $('end').hidden = false;
+}
+
+// Computer Chaser. It does NOT beeline for you. Every few seconds it decides to:
+//   wander  - walk to a random spot in the room
+//   wrong   - head away from you, the wrong way
+//   hunt    - go towards roughly where you were, but via a curved detour, not in a straight line
+// It only goes straight for you when you are very close (it has spotted you).
+function aiMove(dt){
+  const D = DIFF[settings.diff] || DIFF.normal, e = game.esc, c = game.chs;
+  if (game.t < D.grace) return;                         // head start for the Escapee
+  const sc = clamp(RS, 0.6, 1.4), rnd = (a, b) => a + Math.random() * (b - a);
+  const pt = (x, y) => ({ x: clamp(x, 40, W - 40), y: clamp(y, 40, H - 40) });
+  const near = dist(c, e) < D.detect * sc;
+
+  if (near){                                             // spotted you: lunge
+    game.aiPath = []; game.aiT = 0; game.aiMode = 'lunge';
+    step(c, e.x - c.x, e.y - c.y, D.speed * 1.15, dt, 0.5);
+    return;
+  }
+  game.aiT -= dt;
+  if (game.aiT <= 0 || !game.aiPath.length){
+    const r = Math.random(), w = D.weights;
+    const mode = r < w.wander ? 'wander' : r < w.wander + w.wrong ? 'wrong' : 'hunt';
+    game.aiMode = mode;
+    if (mode === 'wander'){
+      game.aiPath = [pt(rnd(40, W - 40), rnd(40, H - 40))];
+    } else if (mode === 'wrong'){
+      const ax = c.x - e.x, ay = c.y - e.y, m = Math.hypot(ax, ay) || 1, px = -ay / m, py = ax / m;
+      const far = rnd(150, 330) * sc, side = rnd(-140, 140) * sc;
+      game.aiPath = [pt(c.x + ax / m * far + px * side, c.y + ay / m * far + py * side)];
+    } else {
+      const gx = e.x + rnd(-D.err, D.err) * sc, gy = e.y + rnd(-D.err, D.err) * sc;   // stale / inexact guess of where you are
+      const dx = gx - c.x, dy = gy - c.y, m = Math.hypot(dx, dy) || 1, px = -dy / m, py = dx / m;
+      const bend = rnd(110, 230) * sc * (Math.random() < 0.5 ? -1 : 1);                // sideways detour
+      game.aiPath = [pt(c.x + dx * 0.5 + px * bend, c.y + dy * 0.5 + py * bend), pt(gx, gy)];
+    }
+    game.aiT = rnd(D.think[0], D.think[1]);
+  }
+  const tgt = game.aiPath[0];
+  if (dist(c, tgt) < 14){ game.aiPath.shift(); return; }
+  step(c, tgt.x - c.x, tgt.y - c.y, D.speed, dt, 0.6);
+}
+// Out of bounds: bumping the edge of the room plays a thud + rumble from that side (left wall = left ear;
+// bottom wall = behind you, so muffled) and flashes the border red.
+function checkBump(e, who){
+  const sx = e.edgeX || 0, sy = e.edgeY || 0;
+  if ((sx || sy) && (e.hitSp || 0) > 5 && game.t - (e.lastBump === undefined ? -9 : e.lastBump) > 0.7){
+    e.lastBump = game.t; game.edgeFlash = game.t;
+    playBump(who, sx, sy, clamp(e.hitSp / (who === 1 ? SPEED_E : SPEED_C), 0.3, 1));
+  }
+}
+function update(dt){
+  game.t += dt;
+  const e = game.esc, c = game.chs, chase = game.play === 'chase';
+  const arrowsFree = !(chase && game.ctl === 'keys');          // arrows belong to the human Chaser in level 4 / custom chase
+  const wasd = K.KeyW || K.KeyA || K.KeyS || K.KeyD;
+  const arrowKey = K.ArrowUp || K.ArrowDown || K.ArrowLeft || K.ArrowRight;
+  if (wasd) e.headLock = false;                          // using WASD: the head turns with you
+  else if (arrowsFree && arrowKey) e.headLock = true;    // using arrows: the head stays put, and keeps staying put while you glide to a stop
+  const keepHead = arrowsFree && e.headLock;
+  const hx = e.fx, hy = e.fy;
+  step(e, (K.KeyD || (arrowsFree && K.ArrowRight) ?1:0) - (K.KeyA || (arrowsFree && K.ArrowLeft) ?1:0),
+          (K.KeyS || (arrowsFree && K.ArrowDown) ?1:0) - (K.KeyW || (arrowsFree && K.ArrowUp) ?1:0), SPEED_E, dt, 0.2);
+  if (keepHead){ e.fx = hx; e.fy = hy; }
+  checkBump(e, 1);
+  if (chase){
+    if (game.ctl === 'ai') aiMove(dt);
+    else step(c, (K.ArrowRight?1:0) - (K.ArrowLeft?1:0), (K.ArrowDown?1:0) - (K.ArrowUp?1:0), game.chaserSpeed, dt, 0.3);
+    if (game.ctl === 'keys') checkBump(c, 2);
+  }
+
+  for (const k of game.keys){
+    if (!k.got && dist(k, e) < PICK + P_R){
+      k.got = true; game.collected++; playKeyChime();
+    }
+  }
+  let best = null, bd = Infinity;
+  for (const k of game.keys){ if (!k.got){ const d = dist(k, e); if (d < bd){ bd = d; best = k; } } }
+  game.nearKey = best; game.nearDist = bd;
+  setTrackStage(trackStageFor(game.collected, game.total));
+  game.dist = chase ? dist(e, c) : Infinity;
+
+  if (game.collected >= game.total) return finish('escapee');
+  if (chase && game.dist < CATCH) return finish('chaser');
+  if (game.timeLimit){
+    game.timeLeft = Math.max(0, game.timeLimit - game.t);
+    if (game.timeLeft <= 0) return finish('timeout');
+  }
+}
+
+/* =====================  RENDERING  ===================== */
+function drawKey(k, t){
+  const pulse = 0.5 + 0.5 * Math.sin(t * 3 + k.ph);
+  ctx.save(); ctx.translate(k.x, k.y);
+  const g = ctx.createRadialGradient(0,0,2,0,0,26);
+  g.addColorStop(0, 'rgba(255,207,74,' + (0.35 + 0.25*pulse) + ')'); g.addColorStop(1, 'rgba(255,207,74,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,0,26,0,6.283); ctx.fill();
+  ctx.strokeStyle = '#ffcf4a'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(-6,0,5,0,6.283); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-1,0); ctx.lineTo(10,0); ctx.moveTo(6,0); ctx.lineTo(6,5); ctx.moveTo(10,0); ctx.lineTo(10,4); ctx.stroke();
+  ctx.restore();
+}
+function drawActor(a, col, glow, eyes){
+  ctx.save(); ctx.translate(a.x, a.y);
+  const g = ctx.createRadialGradient(0,0,4,0,0,34);
+  g.addColorStop(0, glow); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,0,34,0,6.283); ctx.fill();
+  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0,0,P_R,0,6.283); ctx.fill();
+  ctx.fillStyle = eyes;
+  const px = -a.fy, py = a.fx;
+  for (const s of [-1,1]){ ctx.beginPath(); ctx.arc(a.fx*5 + px*s*3.6, a.fy*5 + py*s*3.6, 2.2, 0, 6.283); ctx.fill(); }
+  ctx.restore();
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = '#0b0d12'; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle = '#11151e'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = 0; x <= W; x += PPM){ ctx.moveTo(x,0); ctx.lineTo(x,H); }     // one grid square = 1 metre
+  for (let y = 0; y <= H; y += PPM){ ctx.moveTo(0,y); ctx.lineTo(W,y); }
+  ctx.stroke();
+  const edgeHot = game.state !== 'menu' && game.edgeFlash !== undefined && game.t - game.edgeFlash < 0.4;
+  ctx.strokeStyle = edgeHot ? '#ff3b4e' : '#2d3857'; ctx.lineWidth = edgeHot ? 10 : 4; ctx.strokeRect(2,2,W-4,H-4);
+
+  if (game.state !== 'menu'){
+    const chase = game.play === 'chase';
+    for (const k of game.keys) if (!k.got) drawKey(k, game.t);
+    if (chase) drawActor(game.chs, '#ff3b4e', 'rgba(255,59,78,.45)', '#1a0509');
+    drawActor(game.esc, '#35e0c2', 'rgba(53,224,194,.40)', '#04211c');
+
+    if (game.fog){
+      fogX.globalCompositeOperation = 'source-over';
+      fogX.clearRect(0,0,W,H);
+      fogX.fillStyle = 'rgba(0,0,0,0.975)'; fogX.fillRect(0,0,W,H);
+      fogX.globalCompositeOperation = 'destination-out';
+      const lights = [[game.esc, 150]]; if (chase) lights.push([game.chs, 105]);
+      for (const [a, rad] of lights){
+        const g = fogX.createRadialGradient(a.x, a.y, 8, a.x, a.y, rad);
+        g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,.85)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        fogX.fillStyle = g; fogX.beginPath(); fogX.arc(a.x, a.y, rad, 0, 6.283); fogX.fill();
+      }
+      ctx.drawImage(fogC, 0, 0);
+    }
+    if (chase){
+      const danger = clamp(1 - (game.dist / RS - 35) / 420, 0, 1);
+      if (danger > 0.05){
+        const v = ctx.createRadialGradient(W/2, H/2, H*0.35, W/2, H/2, Math.max(W,H)*0.6);
+        v.addColorStop(0, 'rgba(120,0,10,0)'); v.addColorStop(1, 'rgba(120,0,10,' + (0.55 * danger * danger).toFixed(3) + ')');
+        ctx.fillStyle = v; ctx.fillRect(0,0,W,H);
+      }
+    }
+    ctx.font = '600 15px system-ui,Segoe UI,sans-serif'; ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0,0,W,30);
+    ctx.fillStyle = '#35e0c2'; ctx.textAlign = 'left';
+    const lvName = LEVELS[settings.level] ? LEVELS[settings.level].name + '   ' : '';
+    ctx.fillText(lvName + (chase ? 'ESCAPEE (WASD)' : 'SCAVENGER HUNT (WASD or ARROWS)') + '   keys ' + game.collected + ' / ' + game.total +
+                 (!chase && !game.timeLimit ? '   time ' + fmtTime(game.t) : '') +
+                 (A.tracks ? '   music ' + (A.trackStage + 1) + '/5' : ''), 12, 7);
+    if (game.timeLimit){
+      const low = game.timeLeft < 20, blink = low && Math.floor(game.t * 2) % 2 === 0;
+      const bw = 160, bh = 54, bx = W / 2 - bw / 2, by = 38;
+      ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = low ? '#ff3b4e' : '#35e0c2'; ctx.lineWidth = 2; ctx.strokeRect(bx, by, bw, bh);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '700 36px ui-monospace,Consolas,monospace';
+      ctx.fillStyle = blink ? '#ffd0d4' : (low ? '#ff3b4e' : '#ffffff');
+      ctx.fillText(fmtTime(Math.ceil(game.timeLeft)), W / 2, by + bh / 2 + 2);
+      ctx.font = '600 15px system-ui,Segoe UI,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    }
+    if (chase){ ctx.fillStyle = '#ff3b4e'; ctx.textAlign = 'right'; ctx.fillText(game.ctl === 'ai' ? 'CHASER (computer, ' + (DIFF[settings.diff] || DIFF.normal).label + ')' : 'CHASER (ARROWS)', W - 12, 7); }
+  }
+}
+
+function drawEditor(){
+  const c = $('ed'), g = c.getContext('2d');
+  g.clearRect(0,0,W,H); g.fillStyle = '#0b0d12'; g.fillRect(0,0,W,H);
+  g.strokeStyle = '#161b27'; g.lineWidth = 1; g.beginPath();
+  for (let x = 0; x <= W; x += PPM){ g.moveTo(x,0); g.lineTo(x,H); }
+  for (let y = 0; y <= H; y += PPM){ g.moveTo(0,y); g.lineTo(W,y); }
+  g.stroke();
+  g.strokeStyle = '#2d3857'; g.lineWidth = 4; g.strokeRect(2,2,W-4,H-4);
+  const st = startPositions();
+  const mark = (p, col, label) => { g.fillStyle = col; g.beginPath(); g.arc(p.x, p.y, 12, 0, 6.283); g.fill();
+    g.fillStyle = '#000'; g.font = '700 14px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, p.x, p.y + 1); };
+  mark(st.e, '#35e0c2', 'E');
+  if (cfg().play === 'chase') mark(st.c, '#ff3b4e', 'C');
+  settings.layout.forEach((k, i) => drawKeyOn(g, k.fx * W, k.fy * H, i + 1));
+}
+function drawKeyOn(g, x, y, n){
+  g.save(); g.translate(x, y);
+  g.strokeStyle = '#ffcf4a'; g.lineWidth = 3; g.lineCap = 'round';
+  g.beginPath(); g.arc(-6,0,5,0,6.283); g.stroke();
+  g.beginPath(); g.moveTo(-1,0); g.lineTo(10,0); g.moveTo(6,0); g.lineTo(6,5); g.moveTo(10,0); g.lineTo(10,4); g.stroke();
+  g.fillStyle = '#ffcf4a'; g.font = '600 12px system-ui'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(String(n), 0, -12);
+  g.restore();
+}
+
+let lastT = 0;
+function frame(ts){
+  const dt = Math.min(0.05, (ts - lastT) / 1000 || 0); lastT = ts;
+  if (game.state === 'playing') update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+/* =====================  INPUT & UI  ===================== */
+const BLOCK = new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space']);
+addEventListener('keydown', e => {
+  if (game.state !== 'menu' && BLOCK.has(e.code)) e.preventDefault();
+  K[e.code] = true;
+  if (e.repeat) return;
+  if (e.code === 'Escape'){
+    if (game.state === 'playing'){ game.state = 'paused'; $('pause').hidden = false; }
+    else if (game.state === 'paused'){ game.state = 'playing'; $('pause').hidden = true; }
+  } else if (e.code === 'KeyN' && game.state === 'over' && !$('nextlvl').hidden){ nextLevel();
+  } else if (e.code === 'KeyF' && game.state !== 'menu'){ game.fog = !game.fog;
+  } else if (e.code === 'KeyR' && (game.state === 'over' || game.state === 'paused' || game.state === 'playing')){ startGame();
+  } else if (e.code === 'KeyM' && game.state !== 'menu'){ showMenu(); }
+});
+addEventListener('keyup', e => { K[e.code] = false; });
+addEventListener('blur', () => { for (const k in K) K[k] = false; if (game.state === 'playing'){ game.state = 'paused'; $('pause').hidden = false; } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing'){ game.state = 'paused'; $('pause').hidden = false; } });
+
+function refreshLevelUI(){
+  const isLevel = !!LEVELS[settings.level];
+  $('level').value = settings.level;
+  $('play').value = isLevel ? cfg().play : settings.play;
+  $('play').disabled = isLevel;
+  $('ctl').value = settings.ctl; $('diff').value = settings.diff;
+  $('ctl').disabled = isLevel || settings.play !== 'chase';
+}
+function syncMenu(){
+  document.querySelectorAll('input[name=mode]').forEach(r => r.checked = r.value === settings.mode);
+  $('dev').hidden = settings.mode !== 'devices';
+  $('splitnote').hidden = settings.mode !== 'split';
+  $('nkeys').value = String(settings.nkeys);
+  $('vis').value = settings.vis;
+  refreshLevelUI(); $('rw').value = settings.rw; $('rh').value = settings.rh;
+  for (const id of ['sink1','sink2']){
+    const sel = $(id);
+    if (settings[id] && ![...sel.options].some(o => o.value === settings[id])) sel.add(new Option('Saved device', settings[id]));
+    sel.value = settings[id];
+  }
+}
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => {
+  settings.mode = r.value; saveSettings(); syncMenu(); applyRouting();
+}));
+for (const id of ['sink1','sink2']) $(id).addEventListener('change', () => {
+  settings[id] = $(id).value; saveSettings(); applyRouting();
+});
+$('nkeys').addEventListener('change', () => { settings.nkeys = +$('nkeys').value; saveSettings(); });
+$('vis').addEventListener('change', () => { settings.vis = $('vis').value; saveSettings(); });
+$('detect').addEventListener('click', detectDevices);
+$('test1').addEventListener('click', () => testPlayer(1));
+$('test2').addEventListener('click', () => testPlayer(2));
+$('rawbeep').addEventListener('click', rawBeep);
+window.addEventListener('error', ev => setStatus('Script error: ' + ev.message));
+window.addEventListener('unhandledrejection', ev => setStatus('Error: ' + (ev.reason && ev.reason.message || ev.reason)));
+$('helpbtn').addEventListener('click', () => document.body.classList.toggle('showhelp'));
+$('start').addEventListener('click', async () => { await initAudio(); startGame(); });
+$('again').addEventListener('click', startGame);
+$('tomenu').addEventListener('click', showMenu);
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener)
+  navigator.mediaDevices.addEventListener('devicechange', () => { if (settings.mode === 'devices' && !$('menu').hidden) detectDevices(); });
+
+function updateKeyInfo(){
+  const n = settings.layout.length;
+  $('keyinfo').textContent = n ? n + ' key' + (n === 1 ? '' : 's') + ' placed' : 'No keys placed (random each round)';
+  if (LEVELS[settings.level]) $('keyinfo').textContent = 'Level keys are random each round (the editor is for Custom)';
+  $('edchase').hidden = cfg().play !== 'chase';
+  $('chaserCard').style.opacity = cfg().play === 'chase' ? 1 : 0.35;
+}
+$('ed').addEventListener('click', ev => {
+  const r = $('ed').getBoundingClientRect();
+  const x = (ev.clientX - r.left) * W / r.width, y = (ev.clientY - r.top) * H / r.height;
+  const hit = settings.layout.findIndex(k => Math.hypot(k.fx * W - x, k.fy * H - y) < 18);
+  if (hit >= 0) settings.layout.splice(hit, 1);
+  else if (settings.layout.length < 12) settings.layout.push({ fx: clamp(x, 20, W - 20) / W, fy: clamp(y, 20, H - 20) / H });
+  saveSettings(); drawEditor(); updateKeyInfo();
+});
+$('rand').addEventListener('click', () => {
+  settings.layout = randomKeys(settings.nkeys).map(p => ({ fx:p.x / W, fy:p.y / H }));
+  saveSettings(); drawEditor(); updateKeyInfo();
+});
+$('clr').addEventListener('click', () => { settings.layout = []; saveSettings(); drawEditor(); updateKeyInfo(); });
+for (const id of ['rw','rh']) $(id).addEventListener('change', () => {
+  settings[id] = +$(id).value; saveSettings(); applyRoom(); $(id).value = settings[id];
+});
+$('play').addEventListener('change', () => { settings.play = $('play').value; refreshLevelUI(); applyRouting(); saveSettings(); drawEditor(); updateKeyInfo(); });
+$('level').addEventListener('change', () => { settings.level = $('level').value; saveSettings(); refreshLevelUI(); applyRouting(); drawEditor(); updateKeyInfo(); });
+$('nextlvl').addEventListener('click', nextLevel);
+$('diff').addEventListener('change', () => { settings.diff = $('diff').value; saveSettings(); });
+$('ctl').addEventListener('change', () => { settings.ctl = $('ctl').value; saveSettings(); applyRouting(); });
+
+syncMenu();
+applyRoom(); updateKeyInfo();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
